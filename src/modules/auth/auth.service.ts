@@ -28,6 +28,20 @@ export class AuthService {
 
     if (existingUser) {
       if (!(existingUser as any).isEmailVerified) {
+        // Compte créé par un import : la personne s'inscrit d'elle-même sans
+        // avoir utilisé son invitation. Elle choisit ici son mot de passe et
+        // accepte les CGU ; le code envoyé à son adresse prouve qu'elle en est
+        // bien la titulaire avant toute connexion.
+        if (!existingUser.password && existingUser.importeLe) {
+          await this.prisma.user.update({
+            where: { id: existingUser.id },
+            data: {
+              password: await bcrypt.hash(dto.password, 12),
+              cguVersion: CGU_VERSION,
+              cguAccepteeLe: new Date(),
+            },
+          });
+        }
         // Resend verification code
         await this.sendVerificationCode(existingUser.id, existingUser.email);
         return { message: 'Un code de vérification a été renvoyé à votre email' };
@@ -62,6 +76,12 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email },
     });
+
+    if (user && !user.password && user.importeLe) {
+      throw new UnauthorizedException(
+        "Votre compte n'est pas encore activé. Utilisez le lien reçu par e-mail, ou « Mot de passe oublié » pour en recevoir un nouveau.",
+      );
+    }
 
     if (!user || !user.password) {
       throw new UnauthorizedException('Email ou mot de passe incorrect');
@@ -355,7 +375,12 @@ export class AuthService {
     // Update user password
     await this.prisma.user.update({
       where: { id: resetRecord.userId },
-      data: { password: hashedPassword },
+      data: {
+        password: hashedPassword,
+        // Le lien a été reçu à cette adresse : elle est prouvée, un compte
+        // importé n'a pas à repasser par le code de vérification.
+        ...(resetRecord.user.importeLe ? { isEmailVerified: true } : {}),
+      },
     });
 
     // Delete all reset tokens for this user

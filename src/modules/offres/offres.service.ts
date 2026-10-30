@@ -455,7 +455,7 @@ export class OffresService {
     };
   }
 
-  async findById(id: number, estConnecte = false) {
+  async findById(id: number, estConnecte = false, consultantId?: number) {
     const offre = await this.prisma.offre.findUnique({
       where: { id },
       include: {
@@ -487,8 +487,35 @@ export class OffresService {
       data: { viewCount: { increment: 1 } },
     });
 
+    if (consultantId) void this.consignerConsultation(id, consultantId);
+
     const complete = this.serialiser(offre);
     return estConnecte ? complete : this.enApercu(complete);
+  }
+
+  /**
+   * Trace nominative de la consultation, au plus une par personne et par offre
+   * sur 30 minutes. Sans attente ni propagation d'erreur : un échec de suivi ne
+   * doit jamais empêcher d'afficher une offre.
+   */
+  private async consignerConsultation(offreId: number, userId: number) {
+    try {
+      const recente = await this.prisma.consultationOffre.findFirst({
+        where: {
+          offreId,
+          userId,
+          date: { gte: new Date(Date.now() - 30 * 60 * 1000) },
+        },
+        select: { id: true },
+      });
+      if (!recente) {
+        await this.prisma.consultationOffre.create({
+          data: { offreId, userId },
+        });
+      }
+    } catch {
+      // Le suivi est secondaire.
+    }
   }
 
   /**

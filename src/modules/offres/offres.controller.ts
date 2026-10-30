@@ -150,7 +150,11 @@ export class OffresController {
   ) {
     // Route publique, mais la garde reconnaît un appelant porteur d'un jeton
     // valide : un visiteur reçoit un aperçu, un membre l'offre entière.
-    return this.offresService.findById(id, Boolean(utilisateur?.id));
+    return this.offresService.findById(
+      id,
+      Boolean(utilisateur?.id),
+      utilisateur?.id,
+    );
   }
 
   @PeutPublier()

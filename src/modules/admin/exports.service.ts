@@ -294,6 +294,9 @@ export class ExportsService {
           isActive: true,
           isEmailVerified: true,
           isGoogleLogin: true,
+          importeLe: true,
+          password: true,
+          googleId: true,
           statutProfessionnel: true,
           sexe: true,
           dateNaissance: true,
@@ -444,6 +447,16 @@ export class ExportsService {
           largeur: 14,
           valeur: (c) => c._count.offres,
           format: ENTIER,
+        },
+        {
+          entete: 'Origine du compte',
+          largeur: 22,
+          valeur: (c) =>
+            !c.importeLe
+              ? 'Inscription'
+              : c.password || c.googleId
+                ? 'Import, activé'
+                : 'Import, en attente',
         },
         {
           entete: 'Inscription',
@@ -1088,6 +1101,175 @@ export class ExportsService {
       questions,
     );
 
+    return classeur;
+  }
+
+  /* ------------------------------------------------------ consultations */
+
+  /**
+   * Consultations des offres : le tableau par offre et le détail nominatif.
+   * Avec `offreId`, le classeur ne porte que sur cette offre.
+   */
+  async consultations(jours: number, offreId?: number): Promise<Workbook> {
+    const debut = jours > 0 ? new Date(Date.now() - jours * JOUR) : null;
+    const lignes = await this.prisma.consultationOffre.findMany({
+      where: {
+        ...(offreId ? { offreId } : {}),
+        ...(debut ? { date: { gte: debut } } : {}),
+      },
+      orderBy: { date: 'desc' },
+      select: {
+        date: true,
+        userId: true,
+        offre: {
+          select: { id: true, titre: true, entreprise: true, viewCount: true },
+        },
+        user: {
+          select: {
+            firstName: true,
+            lastName: true,
+            username: true,
+            email: true,
+            telephone: true,
+            role: true,
+            statutProfessionnel: true,
+            region: true,
+            departement: true,
+          },
+        },
+      },
+    });
+
+    type Ligne = (typeof lignes)[number];
+    const parOffre = new Map<number, Ligne[]>();
+    for (const ligne of lignes) {
+      const groupe = parOffre.get(ligne.offre.id);
+      if (groupe) groupe.push(ligne);
+      else parOffre.set(ligne.offre.id, [ligne]);
+    }
+    const synthese = [...parOffre.values()].map((groupe) => {
+      const uniques = new Set(
+        groupe.map((l) => l.userId).filter((id) => id !== null),
+      ).size;
+      return {
+        offre: groupe[0].offre,
+        total: groupe.length,
+        uniques,
+        derniere: groupe[0].date,
+      };
+    });
+    synthese.sort((a, b) => b.total - a.total);
+
+    const classeur = this.nouveauClasseur();
+    this.feuilleApropos(classeur, 'Consultations des offres', [
+      [
+        'Période',
+        debut
+          ? `${jours} derniers jours, depuis le ${debut.toLocaleDateString('fr-FR', { timeZone: 'Africa/Dakar' })}.`
+          : 'Depuis la mise en service du suivi nominatif.',
+      ],
+      [
+        'Lecture',
+        'Seules les personnes connectées sont identifiées. Une consultation est comptée au plus une fois par personne et par offre sur 30 minutes. « Répétées » : consultations au-delà de la première de chaque personne. Les « vues totales » incluent les visiteurs anonymes et les consultations antérieures au suivi.',
+      ],
+      [
+        'Confidentialité',
+        "Données personnelles, réservées à l'administration de Noken. À ne pas diffuser ni transmettre aux structures qui publient les offres.",
+      ],
+    ]);
+
+    feuilleTableau<(typeof synthese)[number]>(
+      classeur,
+      'Par offre',
+      [
+        { entete: 'N°', largeur: 8, valeur: (l) => l.offre.id },
+        {
+          entete: 'Offre',
+          largeur: 50,
+          valeur: (l) => l.offre.titre,
+          long: true,
+        },
+        {
+          entete: 'Structure',
+          largeur: 26,
+          valeur: (l) => l.offre.entreprise ?? '',
+        },
+        {
+          entete: 'Vues totales',
+          largeur: 12,
+          valeur: (l) => l.offre.viewCount,
+          format: ENTIER,
+        },
+        {
+          entete: 'Consultations',
+          largeur: 13,
+          valeur: (l) => l.total,
+          format: ENTIER,
+        },
+        {
+          entete: 'Personnes uniques',
+          largeur: 16,
+          valeur: (l) => l.uniques,
+          format: ENTIER,
+        },
+        {
+          entete: 'Répétées',
+          largeur: 10,
+          valeur: (l) => Math.max(0, l.total - l.uniques),
+          format: ENTIER,
+        },
+        {
+          entete: 'Dernière consultation',
+          largeur: 19,
+          valeur: (l) => l.derniere,
+          format: DATE_HEURE,
+        },
+      ],
+      synthese,
+    );
+
+    feuilleTableau<Ligne>(
+      classeur,
+      'Détail',
+      [
+        {
+          entete: 'Date et heure',
+          largeur: 17,
+          valeur: (l) => l.date,
+          format: DATE_HEURE,
+        },
+        { entete: 'Offre', largeur: 44, valeur: (l) => l.offre.titre },
+        {
+          entete: 'Personne',
+          largeur: 24,
+          valeur: (l) => (l.user ? nomComplet(l.user) : 'Compte supprimé'),
+        },
+        { entete: 'E-mail', largeur: 30, valeur: (l) => l.user?.email ?? '' },
+        {
+          entete: 'Téléphone',
+          largeur: 16,
+          valeur: (l) => l.user?.telephone ?? '',
+        },
+        {
+          entete: 'Rôle',
+          largeur: 14,
+          valeur: (l) => (l.user ? libelle(ROLES, l.user.role) : ''),
+        },
+        {
+          entete: 'Statut professionnel',
+          largeur: 20,
+          valeur: (l) =>
+            l.user ? libelle(STATUTS_PRO, l.user.statutProfessionnel) : '',
+        },
+        { entete: 'Région', largeur: 16, valeur: (l) => l.user?.region ?? '' },
+        {
+          entete: 'Département',
+          largeur: 16,
+          valeur: (l) => l.user?.departement ?? '',
+        },
+      ],
+      lignes,
+    );
     return classeur;
   }
 

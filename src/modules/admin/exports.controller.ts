@@ -104,6 +104,36 @@ export class ExportsController {
     );
   }
 
+  @Get('consultations')
+  @ApiOperation({ summary: 'Consultations des offres, par offre et en détail' })
+  @ApiProduces(XLSX)
+  @ApiQuery({ name: 'jours', required: false, type: Number })
+  @ApiQuery({ name: 'offreId', required: false, type: Number })
+  consultations(
+    @CurrentUser('id') adminId: number,
+    @Res() reponse: Response,
+    @Query('jours') jours?: string,
+    @Query('offreId') offreId?: string,
+  ) {
+    const periode = jours === undefined || jours === '' ? 0 : Number(jours);
+    const offre =
+      offreId === undefined || offreId === '' ? undefined : Number(offreId);
+    if (
+      !Number.isInteger(periode) ||
+      periode < 0 ||
+      periode > 3650 ||
+      (offre !== undefined && !Number.isInteger(offre))
+    ) {
+      throw new BadRequestException('Paramètres invalides.');
+    }
+    return this.envoyer(
+      reponse,
+      offre ? `consultations-offre-${offre}` : 'consultations',
+      adminId,
+      () => this.exports.consultations(periode, offre),
+    );
+  }
+
   private async envoyer(
     reponse: Response,
     nom: string,

@@ -123,6 +123,15 @@ model User {
   /// accord lorsque le texte change réellement.
   cguVersion    String?
   cguAccepteeLe DateTime?
+
+  /// Compte créé par un import Excel de l'administration, et non par la
+  /// personne elle-même. Sans mot de passe ni acceptation des CGU tant qu'elle
+  /// ne l'a pas activé à partir de l'invitation reçue.
+  importeLe            DateTime?
+  invitationEnvoyeeLe  DateTime?
+  /// Accepte de recevoir les annonces de la plateforme par e-mail.
+  accepteAnnoncesEmail Boolean   @default(true)
+
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -143,6 +152,8 @@ model User {
   conversations      Conversation[]
   extractionsCV      ExtractionCV[] @relation("ExtractionsCV")
   medias             Media[]        @relation("MediasDeposes")
+  consultations      ConsultationOffre[]
+  annoncesEnvoyees   Annonce[]      @relation("AnnoncesEnvoyees")
   emailVerifications EmailVerification[]
   passwordResets     PasswordReset[]
 
@@ -367,6 +378,7 @@ model Offre {
   favorites    Favorite[]
   likes        OffreLike[]
   fichiers     OffreFichier[]
+  consultations ConsultationOffre[]
 
   @@index([typeOffreId])
   @@index([secteur])
@@ -378,6 +390,51 @@ model Offre {
   @@index([estBrouillon])
   @@index([slug])
   @@index([imageId])
+}
+
+/// Consultation d'une offre par une personne connectée, avec sa date et son heure.
+///
+/// `Offre.viewCount` reste le compteur global, visiteurs anonymes compris. Une
+/// ligne n'est écrite qu'une fois par personne et par offre sur 30 minutes :
+/// sans cela, le simple retour sur l'onglet compterait comme une nouvelle
+/// lecture. Conservée 24 mois, puis effacée.
+model ConsultationOffre {
+  id      Int      @id @default(autoincrement())
+  offre   Offre    @relation(fields: [offreId], references: [id], onDelete: Cascade)
+  offreId Int
+  /// Nul si le compte a été supprimé : la consultation reste comptée, sans nom.
+  user    User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId  Int?
+  date    DateTime @default(now())
+
+  @@index([offreId, date])
+  @@index([offreId, userId, date])
+  @@index([userId])
+  @@index([date])
+}
+
+/// Message envoyé par l'administration à un groupe de personnes.
+model Annonce {
+  id           Int       @id @default(autoincrement())
+  titre        String
+  message      String
+  lien         String?
+  /// Critères de ciblage, tels qu'ils ont été choisis.
+  filtres      Json      @default("{}")
+  avecEmail    Boolean   @default(false)
+  destinataires Int      @default(0)
+  emailsPrevus Int       @default(0)
+  emailsEnvoyes Int      @default(0)
+  emailsEchecs Int       @default(0)
+  /// EN_COURS tant que les e-mails partent, puis TERMINEE, ou INTERROMPUE si le
+  /// quota du jour ou un redémarrage du serveur a coupé l'envoi.
+  statut       String    @default("TERMINEE")
+  auteur       User?     @relation("AnnoncesEnvoyees", fields: [auteurId], references: [id], onDelete: SetNull)
+  auteurId     Int?
+  createdAt    DateTime  @default(now())
+  termineeLe   DateTime?
+
+  @@index([createdAt])
 }
 
 /// Médiathèque : les images de couverture, réutilisables d'une offre à l'autre.

@@ -30,6 +30,9 @@ import { TypesOffresModule } from './modules/types-offres/types-offres.module';
 import { LikesModule } from './modules/likes/likes.module';
 import { AgentsIaModule } from './modules/agents-ia/agents-ia.module';
 import { MediasModule } from './modules/medias/medias.module';
+import { ConsultationsModule } from './modules/consultations/consultations.module';
+import { AnnoncesModule } from './modules/annonces/annonces.module';
+import { ImportUtilisateursModule } from './modules/import-utilisateurs/import-utilisateurs.module';
 
 @Module({
   imports: [
@@ -61,6 +64,9 @@ import { MediasModule } from './modules/medias/medias.module';
     LikesModule,
     AgentsIaModule,
     MediasModule,
+    ConsultationsModule,
+    AnnoncesModule,
+    ImportUtilisateursModule,
     MailModule,
     MessagingModule,
     GroupesModule,
