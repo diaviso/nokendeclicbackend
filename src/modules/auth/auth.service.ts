@@ -180,11 +180,14 @@ export class AuthService {
     // Send email
     try {
       await this.mailService.sendVerificationCode(email, code);
-      console.log(`Verification code sent to ${email}: ${code}`);
+      console.log(`Verification code sent to ${email}`);
     } catch (error) {
       console.error(`Failed to send verification email to ${email}:`, error);
-      // Log the code for development purposes
-      console.log(`[DEV] Verification code for ${email}: ${code}`);
+      // Jamais le code dans les journaux de production : qui les lit pourrait
+      // valider le compte à la place de son titulaire.
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`[DEV] Verification code for ${email}: ${code}`);
+      }
     }
   }
 
@@ -348,7 +351,10 @@ export class AuthService {
       console.log(`Password reset email sent to ${email}`);
     } catch (error) {
       console.error(`Failed to send password reset email to ${email}:`, error);
-      console.log(`[DEV] Reset link for ${email}: ${resetLink}`);
+      // Le lien donne la main sur le compte : jamais dans les journaux de production.
+      if (process.env.NODE_ENV === 'development') {
+        console.log(`[DEV] Reset link for ${email}: ${resetLink}`);
+      }
     }
 
     return { message: 'Si un compte existe avec cet email, un lien de réinitialisation a été envoyé' };
