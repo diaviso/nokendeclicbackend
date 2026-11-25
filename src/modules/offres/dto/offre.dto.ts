@@ -371,6 +371,17 @@ export class CreateOffreDto extends ChampsLegacyDto {
   @IsString()
   @IsOptional()
   entreprise?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Structure partenaire rattachée (administration seulement) ; null pour la retirer',
+    type: Number,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  partenaireId?: number | null;
 }
 
 /**
@@ -447,6 +458,18 @@ export class OffresFilterDto {
   @IsString()
   @IsOptional()
   keyword?: string;
+
+  @ApiPropertyOptional({ description: "Catalogue d'une structure partenaire" })
+  @IsInt()
+  @Type(() => Number)
+  @IsOptional()
+  partenaireId?: number;
+
+  @ApiPropertyOptional({ description: 'Offres des structures de ce type (slug)' })
+  @IsString()
+  @MaxLength(80)
+  @IsOptional()
+  typePartenaire?: string;
 
   @ApiPropertyOptional()
   @IsString()

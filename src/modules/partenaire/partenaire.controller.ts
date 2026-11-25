@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -18,8 +19,10 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagg
 import { PartenaireService } from './partenaire.service';
 import { StorageService } from '../storage/storage.service';
 import {
+  EntrepriseAdministrationDto,
   EntreprisePartenaireDto,
   NoteFavoriDto,
+  TypePartenaireDto,
   VitrineDto,
 } from './dto/partenaire.dto';
 import { CurrentUser, Public, Roles } from '../../common';
@@ -48,7 +51,102 @@ export class PartenaireController {
     return this.partenaireService.vitrine();
   }
 
+  /* ------------------------------------------------- Annuaire (public) */
+
+  @Public()
+  @Get('types')
+  @ApiOperation({ summary: "Types de partenaires, dans l'ordre du menu" })
+  async types() {
+    return this.partenaireService.listerTypes();
+  }
+
+  @Public()
+  @Get('annuaire')
+  @ApiOperation({ summary: "Structures classées, éventuellement d'un seul type" })
+  async annuaire(@Query('type') type?: string) {
+    return this.partenaireService.annuaire(type?.trim() || undefined);
+  }
+
+  @Public()
+  @Get('structures/:id')
+  @ApiOperation({ summary: "Page publique d'une structure" })
+  async fichePublique(@Param('id', ParseIntPipe) id: number) {
+    return this.partenaireService.fichePublique(id);
+  }
+
   /* ------------------------------------------- Vitrine (administration) */
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Post('administration/entreprises')
+  @ApiOperation({ summary: 'Référencer une structure sans compte' })
+  async creerParAdministration(@Body() dto: EntrepriseAdministrationDto) {
+    return this.partenaireService.creerParAdministration(dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Put('administration/entreprises/:id')
+  @ApiOperation({ summary: "Corriger la fiche d'une structure" })
+  async modifierParAdministration(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: EntrepriseAdministrationDto,
+  ) {
+    return this.partenaireService.modifierParAdministration(id, dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Delete('administration/entreprises/:id')
+  @ApiOperation({ summary: "Supprimer une structure créée par l'administration" })
+  async supprimerParAdministration(@Param('id', ParseIntPipe) id: number) {
+    return this.partenaireService.supprimerParAdministration(id);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Post('administration/entreprises/:id/logo')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: "Envoyer le logo d'une structure" })
+  async logoParAdministration(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (!file) throw new BadRequestException('Aucun fichier fourni');
+    if (!file.mimetype.startsWith('image/')) {
+      throw new BadRequestException('Le logo doit être une image');
+    }
+    const stocke = await this.storage.upload(file, 'logos');
+    return this.partenaireService.definirLogoParAdministration(id, stocke.url);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Post('administration/types')
+  @ApiOperation({ summary: 'Créer un type de partenaire' })
+  async creerType(@Body() dto: TypePartenaireDto) {
+    return this.partenaireService.creerType(dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Put('administration/types/:id')
+  @ApiOperation({ summary: 'Modifier un type de partenaire' })
+  async modifierType(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: TypePartenaireDto,
+  ) {
+    return this.partenaireService.modifierType(id, dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN' as any)
+  @Delete('administration/types/:id')
+  @ApiOperation({ summary: 'Supprimer un type de partenaire' })
+  async supprimerType(@Param('id', ParseIntPipe) id: number) {
+    return this.partenaireService.supprimerType(id);
+  }
 
   @UseGuards(RolesGuard)
   @Roles('ADMIN' as any)

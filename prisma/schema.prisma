@@ -132,8 +132,8 @@ model User {
   /// Accepte de recevoir les annonces de la plateforme par e-mail.
   accepteAnnoncesEmail Boolean   @default(true)
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // Relations
   offres             Offre[]
@@ -150,10 +150,10 @@ model User {
   likes              OffreLike[]
   alerts             Alert[]
   conversations      Conversation[]
-  extractionsCV      ExtractionCV[] @relation("ExtractionsCV")
-  medias             Media[]        @relation("MediasDeposes")
+  extractionsCV      ExtractionCV[]      @relation("ExtractionsCV")
+  medias             Media[]             @relation("MediasDeposes")
   consultations      ConsultationOffre[]
-  annoncesEnvoyees   Annonce[]      @relation("AnnoncesEnvoyees")
+  annoncesEnvoyees   Annonce[]           @relation("AnnoncesEnvoyees")
   emailVerifications EmailVerification[]
   passwordResets     PasswordReset[]
 
@@ -370,14 +370,18 @@ model Offre {
   updatedAt DateTime @updatedAt
 
   // Relations
-  auteur       User           @relation(fields: [auteurId], references: [id], onDelete: Cascade)
-  auteurId     Int
-  typeOffre    TypeOffre      @relation(fields: [typeOffreId], references: [id], onDelete: Restrict)
-  commentaires Commentaire[]
-  retours      Retour[]
-  favorites    Favorite[]
-  likes        OffreLike[]
-  fichiers     OffreFichier[]
+  auteur        User                  @relation(fields: [auteurId], references: [id], onDelete: Cascade)
+  auteurId      Int
+  /// Structure partenaire au nom de laquelle l'offre est publiée. Posée
+  /// d'office pour un dépôt de partenaire, choisie par l'administration sinon.
+  partenaire    EntreprisePartenaire? @relation("OffresPartenaire", fields: [partenaireId], references: [id], onDelete: SetNull)
+  partenaireId  Int?
+  typeOffre     TypeOffre             @relation(fields: [typeOffreId], references: [id], onDelete: Restrict)
+  commentaires  Commentaire[]
+  retours       Retour[]
+  favorites     Favorite[]
+  likes         OffreLike[]
+  fichiers      OffreFichier[]
   consultations ConsultationOffre[]
 
   @@index([typeOffreId])
@@ -385,6 +389,7 @@ model Offre {
   @@index([localisation])
   @@index([datePublication])
   @@index([auteurId])
+  @@index([partenaireId])
   // Le catalogue public filtre sur ce champ à chaque requête.
   @@index([statutModeration])
   @@index([estBrouillon])
@@ -415,24 +420,26 @@ model ConsultationOffre {
 
 /// Message envoyé par l'administration à un groupe de personnes.
 model Annonce {
-  id           Int       @id @default(autoincrement())
-  titre        String
-  message      String
-  lien         String?
+  id             Int       @id @default(autoincrement())
+  titre          String
+  message        String
+  lien           String?
   /// Critères de ciblage, tels qu'ils ont été choisis.
-  filtres      Json      @default("{}")
-  avecEmail    Boolean   @default(false)
-  destinataires Int      @default(0)
-  emailsPrevus Int       @default(0)
-  emailsEnvoyes Int      @default(0)
-  emailsEchecs Int       @default(0)
+  filtres        Json      @default("{}")
+  avecEmail      Boolean   @default(false)
+  destinataires  Int       @default(0)
+  emailsPrevus   Int       @default(0)
+  emailsEnvoyes  Int       @default(0)
+  emailsEchecs   Int       @default(0)
+  /// Cause du dernier échec d'envoi, pour que la console l'explique.
+  derniereErreur String?
   /// EN_COURS tant que les e-mails partent, puis TERMINEE, ou INTERROMPUE si le
   /// quota du jour ou un redémarrage du serveur a coupé l'envoi.
-  statut       String    @default("TERMINEE")
-  auteur       User?     @relation("AnnoncesEnvoyees", fields: [auteurId], references: [id], onDelete: SetNull)
-  auteurId     Int?
-  createdAt    DateTime  @default(now())
-  termineeLe   DateTime?
+  statut         String    @default("TERMINEE")
+  auteur         User?     @relation("AnnoncesEnvoyees", fields: [auteurId], references: [id], onDelete: SetNull)
+  auteurId       Int?
+  createdAt      DateTime  @default(now())
+  termineeLe     DateTime?
 
   @@index([createdAt])
 }
@@ -769,6 +776,11 @@ model Retour {
   contenu         String
   datePublication DateTime @default(now())
 
+  /// Bilan chiffré, pour un retour de structure partenaire sur son propre
+  /// recrutement. Nuls pour le retour d'expérience d'un membre.
+  candidaturesRecues Int?
+  recrutes           Int?
+
   // Relations
   auteur   User            @relation(fields: [auteurId], references: [id], onDelete: Cascade)
   auteurId Int
@@ -995,10 +1007,21 @@ model Notification {
 /// d'accueil s'y appuie — la charger ne doit pas impliquer de lire un compte
 /// utilisateur entier.
 model EntreprisePartenaire {
-  id     Int  @id @default(autoincrement())
-  /// Compte partenaire propriétaire de la fiche.
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId Int  @unique
+  id     Int   @id @default(autoincrement())
+  /// Compte partenaire propriétaire de la fiche. Absent pour une structure
+  /// créée directement par l'administration, qui n'a pas besoin d'un compte
+  /// pour figurer dans l'annuaire ni pour se voir rattacher des offres.
+  user   User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId Int?  @unique
+
+  /// Catégorie d'annuaire (entreprises, ONG, centres de formation…). Une
+  /// structure sans type n'apparaît pas dans l'annuaire : c'est en la classant
+  /// que l'administration la publie.
+  typePartenaire   TypePartenaire? @relation(fields: [typePartenaireId], references: [id], onDelete: SetNull)
+  typePartenaireId Int?
+
+  /// Offres publiées au nom de la structure : son catalogue.
+  offres Offre[] @relation("OffresPartenaire")
 
   nom          String
   /// Logo (URL publique R2).
@@ -1024,6 +1047,24 @@ model EntreprisePartenaire {
   updatedAt DateTime @updatedAt
 
   @@index([estVisibleVitrine, ordreVitrine])
+  @@index([typePartenaireId])
+}
+
+/// Catégorie de partenaires, créée par l'administration. Chacune devient une
+/// entrée du menu et une page d'annuaire.
+model TypePartenaire {
+  id          Int     @id @default(autoincrement())
+  nom         String
+  /// Portion d'adresse : /partenaires?type=ong
+  slug        String  @unique
+  description String?
+  /// Ordre dans le menu, les plus petits d'abord.
+  ordre       Int     @default(0)
+
+  partenaires EntreprisePartenaire[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 /// Candidat mis de côté par un partenaire.
@@ -1055,12 +1096,12 @@ model FavoriCandidat {
 /// du public visé — passent aussi bien que les PDF. Aucune donnée du CV n'est
 /// conservée ici, seulement des comptes.
 model ExtractionCV {
-  id          Int      @id @default(autoincrement())
-  createdAt   DateTime @default(now())
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
 
   /// Nul si le compte a été supprimé depuis : la trace reste dans les totaux.
-  user        User?    @relation("ExtractionsCV", fields: [userId], references: [id], onDelete: SetNull)
-  userId      Int?
+  user   User? @relation("ExtractionsCV", fields: [userId], references: [id], onDelete: SetNull)
+  userId Int?
 
   succes      Boolean
   /// « apercu » : relu avant enregistrement ; « enregistrement » : enregistré
@@ -1071,11 +1112,11 @@ model ExtractionCV {
   tailleKo    Int
 
   /// Richesse du résultat, quand l'extraction a réussi.
-  experiences Int      @default(0)
-  formations  Int      @default(0)
-  competences Int      @default(0)
+  experiences Int @default(0)
+  formations  Int @default(0)
+  competences Int @default(0)
 
-  erreur      String?
+  erreur String?
 
   @@index([createdAt])
   @@index([userId])

@@ -62,6 +62,38 @@ export class OffresService {
     select: { id: true, username: true, pictureUrl: true },
   };
 
+  /** Structure au nom de laquelle l'offre est publiée : nom et logo. */
+  private readonly partenaireSelect = {
+    select: { id: true, nom: true, logoUrl: true },
+  };
+
+  /**
+   * Structure à rattacher à l'offre. Un partenaire publie toujours au nom de
+   * sa propre structure ; seule l'administration choisit, et peut retirer le
+   * rattachement avec `null`. `undefined` : rien ne change.
+   */
+  private async partenaireDeLOffre(
+    dto: CreateOffreDto | UpdateOffreDto,
+    userId: number,
+    userRole?: string,
+  ): Promise<number | null | undefined> {
+    if (userRole === 'PARTENAIRE') {
+      const fiche = await this.prisma.entreprisePartenaire.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+      return fiche?.id;
+    }
+    if (userRole !== 'ADMIN' || dto.partenaireId === undefined) return undefined;
+    if (dto.partenaireId === null) return null;
+    const fiche = await this.prisma.entreprisePartenaire.findUnique({
+      where: { id: dto.partenaireId },
+      select: { id: true },
+    });
+    if (!fiche) throw new BadRequestException('Structure partenaire inconnue');
+    return fiche.id;
+  }
+
   /**
    * Met la réponse à la forme attendue par les deux frontends.
    *
@@ -158,6 +190,8 @@ export class OffresService {
       // La couverture se choisit dans la médiathèque, jamais par une URL libre.
       'imageUrl',
       'imageId',
+      // Décidé par le serveur selon le rôle (voir `partenaireDeLOffre`).
+      'partenaireId',
     ]) {
       delete reste[cle];
     }
@@ -256,11 +290,14 @@ export class OffresService {
         })
       : null;
 
+    const partenaireId = await this.partenaireDeLOffre(dto, auteurId, auteurRole);
+
     const offre = await this.prisma.offre.create({
       data: {
         ...reste,
         ...contenu,
         typeOffreId,
+        ...(partenaireId !== undefined ? { partenaireId } : {}),
         typeEmploi: dto.typeEmploi as any,
         secteur: dto.secteur as any,
         niveauExperience: dto.niveauExperience as any,
@@ -286,7 +323,11 @@ export class OffresService {
             ? 'EN_ATTENTE'
             : 'PUBLIEE',
       } as any,
-      include: { auteur: this.auteurSelect, typeOffre: this.typeSelect },
+      include: {
+        auteur: this.auteurSelect,
+        typeOffre: this.typeSelect,
+        partenaire: this.partenaireSelect,
+      },
     });
 
     // Pas de notification tant que l'offre n'est pas visible : annoncer aux
@@ -336,7 +377,11 @@ export class OffresService {
         dateModeration: new Date(),
         modereParId: moderateurId,
       },
-      include: { auteur: this.auteurSelect, typeOffre: this.typeSelect },
+      include: {
+        auteur: this.auteurSelect,
+        typeOffre: this.typeSelect,
+        partenaire: this.partenaireSelect,
+      },
     });
 
     // La notification ne part qu'à la première publication : revalider une
@@ -358,7 +403,11 @@ export class OffresService {
       // Les plus anciens d'abord : c'est celui qui attend depuis le plus
       // longtemps qui doit être traité en premier.
       orderBy: { createdAt: 'asc' },
-      include: { auteur: this.auteurSelect, typeOffre: this.typeSelect },
+      include: {
+        auteur: this.auteurSelect,
+        typeOffre: this.typeSelect,
+        partenaire: this.partenaireSelect,
+      },
     });
 
     return offres.map((offre) => this.serialiser(offre));
@@ -402,6 +451,10 @@ export class OffresService {
       };
     }
     if (filterParams.tag) where.tags = { has: filterParams.tag };
+    if (filterParams.partenaireId) where.partenaireId = filterParams.partenaireId;
+    if (filterParams.typePartenaire) {
+      where.partenaire = { typePartenaire: { slug: filterParams.typePartenaire } };
+    }
 
     if (filterParams.echeance === 'depassee') {
       where.dateLimite = { lt: new Date() };
@@ -437,6 +490,7 @@ export class OffresService {
         include: {
           auteur: this.auteurSelect,
           typeOffre: this.typeSelect,
+          partenaire: this.partenaireSelect,
           _count: {
             select: { commentaires: true, retours: true, likes: true },
           },
@@ -464,6 +518,7 @@ export class OffresService {
         // via GET /api/admin/offres/:id.
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
+        partenaire: this.partenaireSelect,
         commentaires: {
           include: {
             auteur: { select: { id: true, username: true, pictureUrl: true } },
@@ -656,6 +711,8 @@ export class OffresService {
     // publication neuve : c'est à ce moment-là qu'elle devient une annonce.
     const sortDeBrouillon = offre.estBrouillon && dto.estBrouillon === false;
 
+    const partenaireId = await this.partenaireDeLOffre(dto, userId, userRole);
+
     const misAJour = await this.prisma.offre.update({
       where: { id },
       data: {
@@ -678,6 +735,7 @@ export class OffresService {
           : {}),
         champs,
         ...couverture,
+        ...(partenaireId !== undefined ? { partenaireId } : {}),
         ...(repasseEnRelecture || sortDeBrouillon
           ? {
               statutModeration: 'EN_ATTENTE' as const,
@@ -687,7 +745,11 @@ export class OffresService {
             }
           : {}),
       },
-      include: { auteur: this.auteurSelect, typeOffre: this.typeSelect },
+      include: {
+        auteur: this.auteurSelect,
+        typeOffre: this.typeSelect,
+        partenaire: this.partenaireSelect,
+      },
     });
 
     return this.serialiser(misAJour);

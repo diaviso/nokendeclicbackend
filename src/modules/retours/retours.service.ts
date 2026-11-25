@@ -12,11 +12,31 @@ export class RetoursService {
   ) {}
 
   async create(dto: CreateRetourDto, auteurId: number) {
+    // Le bilan chiffré n'a de sens que pour la structure qui a recruté : un
+    // membre, ou un partenaire sur l'offre d'un autre, ne peut pas annoncer
+    // combien de personnes ont été embauchées.
+    const offre = await this.prisma.offre.findUnique({
+      where: { id: dto.offreId },
+      select: {
+        auteurId: true,
+        partenaire: { select: { userId: true } },
+      },
+    });
+    if (!offre) throw new NotFoundException('Offre non trouvée');
+    const estRecruteur =
+      offre.auteurId === auteurId || offre.partenaire?.userId === auteurId;
+
     const retour = await this.prisma.retour.create({
       data: {
         contenu: dto.contenu,
         offreId: dto.offreId,
         auteurId,
+        ...(estRecruteur
+          ? {
+              candidaturesRecues: dto.candidaturesRecues ?? null,
+              recrutes: dto.recrutes ?? null,
+            }
+          : {}),
       },
       include: {
         auteur: { select: { id: true, username: true, pictureUrl: true, firstName: true } },
@@ -83,7 +103,18 @@ export class RetoursService {
 
     return this.prisma.retour.findMany({
       include: {
-        auteur: { select: { id: true, username: true, email: true, pictureUrl: true } },
+        auteur: {
+          select: {
+            id: true,
+            username: true,
+            firstName: true,
+            lastName: true,
+            email: true,
+            pictureUrl: true,
+            role: true,
+            entreprise: { select: { id: true, nom: true } },
+          },
+        },
         offre: { select: { id: true, titre: true } },
         reponses: {
           include: { auteur: { select: { id: true, username: true } } },

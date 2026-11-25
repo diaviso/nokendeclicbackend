@@ -93,3 +93,45 @@ export class VitrineDto {
   @IsOptional()
   ordreVitrine?: number;
 }
+
+/** Catégorie de l'annuaire des partenaires. */
+export class TypePartenaireDto {
+  @ApiProperty({ example: 'ONG et associations' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  nom: string;
+
+  @ApiPropertyOptional({ example: 'Organisations qui accompagnent les jeunes.' })
+  @IsString()
+  @MaxLength(500)
+  @IsOptional()
+  description?: string;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsInt()
+  @IsOptional()
+  ordre?: number;
+}
+
+/**
+ * Fiche d'une structure telle que l'administration la crée ou la corrige :
+ * les champs du partenaire, plus le classement et la vitrine, qui ne relèvent
+ * que d'elle.
+ */
+export class EntrepriseAdministrationDto extends EntreprisePartenaireDto {
+  @ApiPropertyOptional({ description: 'Type de partenaire ; null pour le retirer de l\'annuaire', nullable: true })
+  @IsInt()
+  @IsOptional()
+  typePartenaireId?: number | null;
+
+  @ApiPropertyOptional({ example: false })
+  @IsBoolean()
+  @IsOptional()
+  estVisibleVitrine?: boolean;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsInt()
+  @IsOptional()
+  ordreVitrine?: number;
+}

@@ -221,6 +221,7 @@ export class AnnoncesService implements OnApplicationBootstrap {
     let envoyes = 0;
     let echecs = 0;
     let coupe = false;
+    let derniereErreur: string | null = null;
     const site = this.site();
     const lien = dto.lien?.startsWith('/') ? `${site}${dto.lien}` : dto.lien;
 
@@ -240,16 +241,23 @@ export class AnnoncesService implements OnApplicationBootstrap {
         envoyes += 1;
       } catch (erreur) {
         echecs += 1;
+        const cause = expliquerEchec(erreur);
+        derniereErreur = cause.message;
         this.journal.warn(
           `Annonce ${annonceId} : échec d'envoi (${erreur instanceof Error ? erreur.message : 'inconnu'})`,
         );
+        // Identifiants refusés ou envois suspendus par Gmail : les adresses
+        // suivantes échoueraient toutes pour la même raison. On s'arrête net
+        // au lieu de brûler le quota du jour sur des tentatives vaines.
+        if (cause.bloquant) coupe = true;
       }
       await this.prisma.annonce
         .update({
           where: { id: annonceId },
-          data: { emailsEnvoyes: envoyes, emailsEchecs: echecs },
+          data: { emailsEnvoyes: envoyes, emailsEchecs: echecs, derniereErreur },
         })
         .catch(() => undefined);
+      if (coupe) break;
       await this.quota.pause();
     }
 
@@ -330,4 +338,42 @@ ${lien ? `<p><a href="${lien}" style="color:#0072CE;">${libelle}</a></p>` : ''}
 <p><a href="${this.site()}" style="color:#6b7280;font-size:14px;">Aller sur Noken</a></p>
 </main></body></html>`;
   }
+}
+
+/**
+ * Traduit une erreur SMTP en phrase lisible dans la console, et dit s'il est
+ * inutile de poursuivre l'envoi.
+ */
+function expliquerEchec(erreur: unknown): { message: string; bloquant: boolean } {
+  const e = (erreur ?? {}) as { code?: string; responseCode?: number; message?: string };
+  if (e.code === 'EAUTH' || e.responseCode === 535) {
+    return {
+      message:
+        "Gmail refuse l'identifiant ou le mot de passe d'application du serveur (variable MAIL_PASS à renouveler).",
+      bloquant: true,
+    };
+  }
+  const limite =
+    e.responseCode === 421 ||
+    e.responseCode === 454 ||
+    (e.responseCode === 550 && /limit|quota|rate/i.test(e.message ?? ''));
+  if (limite) {
+    return {
+      message: "Gmail a temporairement suspendu les envois (limite quotidienne atteinte). Réessayez demain.",
+      bloquant: true,
+    };
+  }
+  if (e.code === 'ECONNECTION' || e.code === 'ETIMEDOUT' || e.code === 'ESOCKET') {
+    return {
+      message: 'Le serveur de messagerie est injoignable.',
+      bloquant: true,
+    };
+  }
+  if (e.responseCode && e.responseCode >= 550 && e.responseCode < 560) {
+    return {
+      message: 'Adresse refusée par le destinataire (boîte inexistante ou pleine).',
+      bloquant: false,
+    };
+  }
+  return { message: e.message?.slice(0, 300) || 'Erreur inconnue', bloquant: false };
 }
