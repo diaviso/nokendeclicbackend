@@ -67,6 +67,55 @@ export class OffresService {
     select: { id: true, nom: true, logoUrl: true },
   };
 
+  /** Centres où la formation est dispensée. */
+  private readonly centresSelect = {
+    select: { id: true, nom: true, logoUrl: true, ville: true },
+    orderBy: { nom: 'asc' as const },
+  };
+
+  /**
+   * Centres de formation à relier à l'offre, sous forme d'opération Prisma.
+   * Seule l'administration les choisit, et seulement pour une formation. Une
+   * offre qui cesse d'être une formation perd ses centres : le lien n'aurait
+   * plus de sens. `undefined` : rien ne change.
+   */
+  private async centresDeLOffre(
+    dto: CreateOffreDto | UpdateOffreDto,
+    userRole: string | undefined,
+    typeOffreId: number,
+    creation: boolean,
+  ) {
+    const type = await this.prisma.typeOffre.findUnique({
+      where: { id: typeOffreId },
+      select: { code: true },
+    });
+    const estFormation = type?.code === 'FORMATION';
+    const demandes =
+      userRole === 'ADMIN' && Array.isArray(dto.centreFormationIds)
+        ? [...new Set(dto.centreFormationIds)]
+        : undefined;
+
+    if (!estFormation) {
+      if (demandes?.length) {
+        throw new BadRequestException(
+          'Seule une offre de formation peut être rattachée à un centre',
+        );
+      }
+      return creation ? undefined : { set: [] };
+    }
+    if (demandes === undefined) return undefined;
+    if (demandes.length) {
+      const n = await this.prisma.centreFormation.count({
+        where: { id: { in: demandes } },
+      });
+      if (n !== demandes.length) {
+        throw new BadRequestException('Centre de formation inconnu');
+      }
+    }
+    const liens = demandes.map((id) => ({ id }));
+    return creation ? { connect: liens } : { set: liens };
+  }
+
   /**
    * Structure à rattacher à l'offre. Un partenaire publie toujours au nom de
    * sa propre structure ; seule l'administration choisit, et peut retirer le
@@ -192,6 +241,8 @@ export class OffresService {
       'imageId',
       // Décidé par le serveur selon le rôle (voir `partenaireDeLOffre`).
       'partenaireId',
+      // Relation, traitée par `centresDeLOffre`.
+      'centreFormationIds',
     ]) {
       delete reste[cle];
     }
@@ -291,6 +342,12 @@ export class OffresService {
       : null;
 
     const partenaireId = await this.partenaireDeLOffre(dto, auteurId, auteurRole);
+    const centresFormation = await this.centresDeLOffre(
+      dto,
+      auteurRole,
+      typeOffreId,
+      true,
+    );
 
     const offre = await this.prisma.offre.create({
       data: {
@@ -298,6 +355,7 @@ export class OffresService {
         ...contenu,
         typeOffreId,
         ...(partenaireId !== undefined ? { partenaireId } : {}),
+        ...(centresFormation ? { centresFormation } : {}),
         typeEmploi: dto.typeEmploi as any,
         secteur: dto.secteur as any,
         niveauExperience: dto.niveauExperience as any,
@@ -327,6 +385,7 @@ export class OffresService {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
         partenaire: this.partenaireSelect,
+        centresFormation: this.centresSelect,
       },
     });
 
@@ -381,6 +440,7 @@ export class OffresService {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
         partenaire: this.partenaireSelect,
+        centresFormation: this.centresSelect,
       },
     });
 
@@ -407,6 +467,7 @@ export class OffresService {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
         partenaire: this.partenaireSelect,
+        centresFormation: this.centresSelect,
       },
     });
 
@@ -452,6 +513,9 @@ export class OffresService {
     }
     if (filterParams.tag) where.tags = { has: filterParams.tag };
     if (filterParams.partenaireId) where.partenaireId = filterParams.partenaireId;
+    if (filterParams.centreFormationId) {
+      where.centresFormation = { some: { id: filterParams.centreFormationId } };
+    }
     if (filterParams.typePartenaire) {
       where.partenaire = { typePartenaire: { slug: filterParams.typePartenaire } };
     }
@@ -491,6 +555,7 @@ export class OffresService {
           auteur: this.auteurSelect,
           typeOffre: this.typeSelect,
           partenaire: this.partenaireSelect,
+          centresFormation: this.centresSelect,
           _count: {
             select: { commentaires: true, retours: true, likes: true },
           },
@@ -519,6 +584,7 @@ export class OffresService {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
         partenaire: this.partenaireSelect,
+        centresFormation: this.centresSelect,
         commentaires: {
           include: {
             auteur: { select: { id: true, username: true, pictureUrl: true } },
@@ -635,6 +701,7 @@ export class OffresService {
       include: {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
+        centresFormation: this.centresSelect,
         fichiers: { orderBy: { createdAt: 'desc' as const } },
       },
     });
@@ -712,6 +779,12 @@ export class OffresService {
     const sortDeBrouillon = offre.estBrouillon && dto.estBrouillon === false;
 
     const partenaireId = await this.partenaireDeLOffre(dto, userId, userRole);
+    const centresFormation = await this.centresDeLOffre(
+      dto,
+      userRole,
+      typeOffreId,
+      false,
+    );
 
     const misAJour = await this.prisma.offre.update({
       where: { id },
@@ -736,6 +809,7 @@ export class OffresService {
         champs,
         ...couverture,
         ...(partenaireId !== undefined ? { partenaireId } : {}),
+        ...(centresFormation ? { centresFormation } : {}),
         ...(repasseEnRelecture || sortDeBrouillon
           ? {
               statutModeration: 'EN_ATTENTE' as const,
@@ -749,6 +823,7 @@ export class OffresService {
         auteur: this.auteurSelect,
         typeOffre: this.typeSelect,
         partenaire: this.partenaireSelect,
+        centresFormation: this.centresSelect,
       },
     });
 

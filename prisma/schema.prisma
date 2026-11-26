@@ -370,19 +370,23 @@ model Offre {
   updatedAt DateTime @updatedAt
 
   // Relations
-  auteur        User                  @relation(fields: [auteurId], references: [id], onDelete: Cascade)
-  auteurId      Int
+  auteur       User                  @relation(fields: [auteurId], references: [id], onDelete: Cascade)
+  auteurId     Int
   /// Structure partenaire au nom de laquelle l'offre est publiée. Posée
   /// d'office pour un dépôt de partenaire, choisie par l'administration sinon.
-  partenaire    EntreprisePartenaire? @relation("OffresPartenaire", fields: [partenaireId], references: [id], onDelete: SetNull)
-  partenaireId  Int?
-  typeOffre     TypeOffre             @relation(fields: [typeOffreId], references: [id], onDelete: Restrict)
-  commentaires  Commentaire[]
-  retours       Retour[]
-  favorites     Favorite[]
-  likes         OffreLike[]
-  fichiers      OffreFichier[]
-  consultations ConsultationOffre[]
+  partenaire   EntreprisePartenaire? @relation("OffresPartenaire", fields: [partenaireId], references: [id], onDelete: SetNull)
+  partenaireId Int?
+
+  /// Centres où la formation est dispensée (offres de type FORMATION).
+  /// Une même formation peut être proposée dans plusieurs centres.
+  centresFormation CentreFormation[]   @relation("FormationsCentre")
+  typeOffre        TypeOffre           @relation(fields: [typeOffreId], references: [id], onDelete: Restrict)
+  commentaires     Commentaire[]
+  retours          Retour[]
+  favorites        Favorite[]
+  likes            OffreLike[]
+  fichiers         OffreFichier[]
+  consultations    ConsultationOffre[]
 
   @@index([typeOffreId])
   @@index([secteur])
@@ -1065,6 +1069,35 @@ model TypePartenaire {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// Centre de formation référencé par l'administration. Relié aux offres de
+/// formation qu'il dispense : on passe de la formation au centre, et du
+/// centre à ses formations.
+model CentreFormation {
+  id           Int     @id @default(autoincrement())
+  nom          String
+  /// Logo (URL publique R2).
+  logoUrl      String?
+  description  String?
+  /// Domaines enseignés, en texte libre (« Numérique, couture, BTP »).
+  domaines     String?
+  adresse      String?
+  ville        String?
+  region       String?
+  /// Coordonnées publiques : un jeune doit pouvoir joindre le centre.
+  telephone    String?
+  emailContact String?
+  siteWeb      String?
+  /// Visible du public. Un centre en cours de saisie reste masqué.
+  estPublie    Boolean @default(true)
+
+  formations Offre[] @relation("FormationsCentre")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([estPublie, nom])
 }
 
 /// Candidat mis de côté par un partenaire.

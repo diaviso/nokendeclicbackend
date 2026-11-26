@@ -12,6 +12,7 @@ import {
   IsObject,
   MaxLength,
   Min,
+  ArrayMaxSize,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -382,6 +383,18 @@ export class CreateOffreDto extends ChampsLegacyDto {
   @Min(1)
   @IsOptional()
   partenaireId?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Centres où la formation est dispensée (administration, offres de formation seulement)',
+    type: [Number],
+  })
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @IsOptional()
+  centreFormationIds?: number[];
 }
 
 /**
@@ -458,6 +471,12 @@ export class OffresFilterDto {
   @IsString()
   @IsOptional()
   keyword?: string;
+
+  @ApiPropertyOptional({ description: 'Formations dispensées par ce centre' })
+  @IsInt()
+  @Type(() => Number)
+  @IsOptional()
+  centreFormationId?: number;
 
   @ApiPropertyOptional({ description: "Catalogue d'une structure partenaire" })
   @IsInt()
