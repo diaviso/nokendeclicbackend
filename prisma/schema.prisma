@@ -1154,3 +1154,34 @@ model ExtractionCV {
   @@index([createdAt])
   @@index([userId])
 }
+
+/// Annonce publicitaire diffusée en diaporama sur le tableau de bord des
+/// membres. Gérée depuis la console ; les vues et les clics sont comptés pour
+/// rendre compte aux annonceurs.
+model Publicite {
+  id            Int       @id @default(autoincrement())
+  titre         String
+  texte         String?
+  /// Structure qui fait la promotion (« Proposé par … »).
+  annonceur     String?
+  /// Visuel (URL publique R2). Sans visuel, la diapo prend la teinte.
+  imageUrl      String?
+  /// Destination du bouton : adresse externe ou chemin interne (« /offres/12 »).
+  lien          String?
+  libelleBouton String?
+  /// Clé de couleur de la diapo (« bleu », « emeraude »…).
+  teinte        String    @default("bleu")
+  estActive     Boolean   @default(true)
+  /// Fenêtre de diffusion ; vide = sans limite.
+  debut         DateTime?
+  fin           DateTime?
+  /// Rang dans le diaporama, croissant.
+  ordre         Int       @default(0)
+  vues          Int       @default(0)
+  clics         Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([estActive, ordre])
+}

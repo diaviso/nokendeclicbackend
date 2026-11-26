@@ -14,6 +14,7 @@ import { CVModule } from './modules/cv/cv.module';
 import { ProfilsModule } from './modules/profils/profils.module';
 import { PartenaireModule } from './modules/partenaire/partenaire.module';
 import { CentresFormationModule } from './modules/centres-formation/centres-formation.module';
+import { PublicitesModule } from './modules/publicites/publicites.module';
 import { MessagesModule } from './modules/messages/messages.module';
 import { CommentairesModule } from './modules/commentaires/commentaires.module';
 import { RetoursModule } from './modules/retours/retours.module';
@@ -57,6 +58,7 @@ import { ImportUtilisateursModule } from './modules/import-utilisateurs/import-u
     ProfilsModule,
     PartenaireModule,
     CentresFormationModule,
+    PublicitesModule,
     MessagesModule,
     CommentairesModule,
     RetoursModule,
