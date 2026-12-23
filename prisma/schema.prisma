@@ -136,23 +136,32 @@ model User {
   updatedAt DateTime @updatedAt
 
   // Relations
-  offres             Offre[]
+  offres          Offre[]
   /// Offres dont ce compte a tranché la modération. Distincte de `offres`, qui
   /// désigne celles qu'il a rédigées.
-  offresModerees     Offre[]             @relation("OffreModeree")
-  commentaires       Commentaire[]
-  retours            Retour[]
-  messages           Message[]
-  reponseMessages    ReponseMessage[]
-  reponseRetours     ReponseRetour[]
-  cv                 CV?
-  favorites          Favorite[]
-  likes              OffreLike[]
-  alerts             Alert[]
-  conversations      Conversation[]
-  extractionsCV      ExtractionCV[]      @relation("ExtractionsCV")
-  medias             Media[]             @relation("MediasDeposes")
-  consultations      ConsultationOffre[]
+  offresModerees  Offre[]             @relation("OffreModeree")
+  commentaires    Commentaire[]
+  retours         Retour[]
+  messages        Message[]
+  reponseMessages ReponseMessage[]
+  reponseRetours  ReponseRetour[]
+  cv              CV?
+  favorites       Favorite[]
+  likes           OffreLike[]
+  alerts          Alert[]
+  conversations   Conversation[]
+  extractionsCV   ExtractionCV[]      @relation("ExtractionsCV")
+  medias          Media[]             @relation("MediasDeposes")
+  consultations   ConsultationOffre[]
+
+  /// Centre de formation géré par ce compte partenaire. Plusieurs comptes
+  /// peuvent gérer le même centre, sans avoir à partager un mot de passe.
+  centreGere           CentreFormation?     @relation("GestionnairesCentre", fields: [centreGereId], references: [id], onDelete: SetNull)
+  centreGereId         Int?
+  cataloguesDeposes    CatalogueCentre[]    @relation("CataloguesDeposes")
+  cataloguesModeres    CatalogueCentre[]    @relation("CataloguesModeres")
+  consultationsCentres ConsultationCentre[] @relation("ConsultationsCentre")
+
   annoncesEnvoyees   Annonce[]           @relation("AnnoncesEnvoyees")
   emailVerifications EmailVerification[]
   passwordResets     PasswordReset[]
@@ -185,6 +194,7 @@ model User {
   @@index([email])
   @@index([role])
   @@index([googleId])
+  @@index([centreGereId])
 }
 
 model EmailVerification {
@@ -1089,15 +1099,103 @@ model CentreFormation {
   telephone    String?
   emailContact String?
   siteWeb      String?
-  /// Visible du public. Un centre en cours de saisie reste masqué.
-  estPublie    Boolean @default(true)
 
-  formations Offre[] @relation("FormationsCentre")
+  /// Fiche d'identification F01 de la cartographie des établissements. Les
+  /// champs déjà présents en tiennent lieu quand ils existent : `domaines` pour
+  /// la spécialité, `adresse` pour le quartier, `ville` pour la commune.
+  /// Code de l'enquête (« ZG-BIG-01 ») : il relie la fiche à l'étude.
+  code                  String?  @unique
+  sigle                 String?
+  departement           String?
+  /// Rural, Urbain, Périurbain.
+  milieu                String?
+  latitude              Float?
+  longitude             Float?
+  /// Relevé GPS imprécis : la carte le signale au lieu d'envoyer un jeune à
+  /// une adresse fausse.
+  positionApproximative Boolean  @default(false)
+  statut                String?
+  typeEtablissement     String?
+  filieres              String[] @default([])
+  diplomes              String[] @default([])
+  duree                 String?
+  typesFormation        String[] @default([])
+  regimes               String[] @default([])
+  conditionsAdmission   String[] @default([])
+  niveauxEntree         String[] @default([])
+  accepteSansDiplome    Boolean?
+
+  /// Personne à contacter. Son nom n'est montré qu'aux membres connectés, et
+  /// seulement si elle a accepté d'être recontactée.
+  contactNom      String?
+  contactFonction String?
+  contactAccepte  Boolean @default(false)
+
+  /// Visible du public. Un centre en cours de saisie reste masqué.
+  estPublie Boolean @default(true)
+
+  formations    Offre[]              @relation("FormationsCentre")
+  catalogues    CatalogueCentre[]
+  consultations ConsultationCentre[]
+  /// Comptes partenaires qui gèrent ce centre : chacun n'accède qu'au sien.
+  gestionnaires User[]               @relation("GestionnairesCentre")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([estPublie, nom])
+}
+
+/// Catalogue ou brochure déposé pour un centre de formation (PDF, Word, image).
+/// Un dépôt du centre attend la validation de l'administration.
+model CatalogueCentre {
+  id       Int             @id @default(autoincrement())
+  centre   CentreFormation @relation(fields: [centreId], references: [id], onDelete: Cascade)
+  centreId Int
+
+  titre       String
+  description String?
+
+  /// Fichier (URL publique R2), nom d'origine, type MIME et poids.
+  url        String
+  nomFichier String
+  type       String
+  taille     Int
+
+  statut         StatutModeration @default(EN_ATTENTE)
+  motifRefus     String?
+  dateModeration DateTime?
+  moderePar      User?            @relation("CataloguesModeres", fields: [modereParId], references: [id], onDelete: SetNull)
+  modereParId    Int?
+
+  /// Nombre d'ouvertures du document par le public.
+  ouvertures Int @default(0)
+
+  deposePar   User? @relation("CataloguesDeposes", fields: [deposeParId], references: [id], onDelete: SetNull)
+  deposeParId Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([centreId, statut])
+  @@index([statut, createdAt])
+}
+
+/// Consultation de la fiche d'un centre. Un visiteur sans compte n'est connu
+/// que par un identifiant tiré au hasard dans son navigateur, qui ne sert qu'à
+/// ne pas le compter deux fois.
+model ConsultationCentre {
+  id       Int             @id @default(autoincrement())
+  centre   CentreFormation @relation(fields: [centreId], references: [id], onDelete: Cascade)
+  centreId Int
+  user     User?           @relation("ConsultationsCentre", fields: [userId], references: [id], onDelete: SetNull)
+  userId   Int?
+  visiteur String?
+  date     DateTime        @default(now())
+
+  @@index([centreId, date])
+  @@index([userId])
+  @@index([date])
 }
 
 /// Candidat mis de côté par un partenaire.

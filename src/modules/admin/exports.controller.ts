@@ -134,6 +134,24 @@ export class ExportsController {
     );
   }
 
+  @Get('centres')
+  @ApiOperation({ summary: 'Visibilité des centres de formation' })
+  @ApiProduces(XLSX)
+  @ApiQuery({ name: 'jours', required: false, type: Number })
+  centres(
+    @CurrentUser('id') adminId: number,
+    @Res() reponse: Response,
+    @Query('jours') jours?: string,
+  ) {
+    const periode = jours === undefined || jours === '' ? 0 : Number(jours);
+    if (!Number.isInteger(periode) || periode < 0 || periode > 3650) {
+      throw new BadRequestException('Paramètres invalides.');
+    }
+    return this.envoyer(reponse, 'centres-formation', adminId, () =>
+      this.exports.centres(periode),
+    );
+  }
+
   private async envoyer(
     reponse: Response,
     nom: string,

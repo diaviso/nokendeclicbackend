@@ -84,6 +84,7 @@ export class OffresService {
     userRole: string | undefined,
     typeOffreId: number,
     creation: boolean,
+    auteurId?: number,
   ) {
     const type = await this.prisma.typeOffre.findUnique({
       where: { id: typeOffreId },
@@ -102,6 +103,17 @@ export class OffresService {
         );
       }
       return creation ? undefined : { set: [] };
+    }
+    // Une formation déposée par un centre lui est rattachée d'office : c'est ce
+    // lien qui la fait paraître sur sa fiche.
+    if (creation && userRole === 'PARTENAIRE' && auteurId) {
+      const compte = await this.prisma.user.findUnique({
+        where: { id: auteurId },
+        select: { centreGereId: true },
+      });
+      return compte?.centreGereId
+        ? { connect: [{ id: compte.centreGereId }] }
+        : undefined;
     }
     if (demandes === undefined) return undefined;
     if (demandes.length) {
@@ -347,6 +359,7 @@ export class OffresService {
       auteurRole,
       typeOffreId,
       true,
+      auteurId,
     );
 
     const offre = await this.prisma.offre.create({

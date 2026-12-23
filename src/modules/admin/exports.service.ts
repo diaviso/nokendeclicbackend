@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Workbook, type CellValue, type Worksheet } from 'exceljs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CentresStatistiquesService } from '../centres-formation/centres-statistiques.service';
 import { THEMES, themesDe } from '../agents-ia/agents-ia.service';
 import { AdminService } from './admin.service';
 
@@ -272,6 +273,7 @@ export class ExportsService {
     private readonly prisma: PrismaService,
     private readonly admin: AdminService,
     private readonly config: ConfigService,
+    private readonly statistiquesCentres: CentresStatistiquesService,
   ) {}
 
   /* ------------------------------------------------------ utilisateurs -- */
@@ -1099,6 +1101,112 @@ export class ExportsService {
         },
       ],
       questions,
+    );
+
+    return classeur;
+  }
+
+  /* ------------------------------------------------ centres de formation */
+
+  /**
+   * Visibilité des centres. Chiffres agrégés uniquement : ce classeur peut être
+   * remis aux centres et aux partenaires financiers.
+   */
+  async centres(jours: number): Promise<Workbook> {
+    const { centres, bilan, parMois } =
+      await this.statistiquesCentres.tous(jours);
+
+    const classeur = this.nouveauClasseur();
+    this.feuilleApropos(classeur, 'Visibilité des centres de formation', [
+      [
+        'Période',
+        jours > 0
+          ? `${jours} derniers jours.`
+          : 'Depuis la mise en service du suivi.',
+      ],
+      [
+        'Début du suivi',
+        bilan.suiviDepuis
+          ? bilan.suiviDepuis.toLocaleDateString('fr-FR', {
+              timeZone: 'Africa/Dakar',
+            })
+          : 'Aucune consultation enregistrée pour le moment.',
+      ],
+      [
+        'Lecture',
+        "Une consultation est comptée au plus une fois par personne et par centre sur 30 minutes. « Visiteurs uniques » : comptes connectés, et navigateurs pour les visiteurs sans compte. Une personne qui utilise deux appareils sans se connecter compte donc deux fois. L'équipe Noken, les gestionnaires du centre et les robots ne sont pas comptés.",
+      ],
+      [
+        'Ensemble',
+        `${bilan.consultations} consultation(s) par ${bilan.uniques} visiteur(s) unique(s). Ce total n'est pas la somme de la colonne « Visiteurs uniques » : une personne peut consulter plusieurs centres.`,
+      ],
+      ['Confidentialité', 'Aucune donnée personnelle.'],
+    ]);
+
+    feuilleTableau<(typeof centres)[number]>(
+      classeur,
+      'Par centre',
+      [
+        { entete: 'Centre', largeur: 56, valeur: (c) => c.nom, long: true },
+        { entete: 'Commune', largeur: 18, valeur: (c) => c.ville ?? '' },
+        {
+          entete: 'Département',
+          largeur: 18,
+          valeur: (c) => c.departement ?? '',
+        },
+        {
+          entete: 'Consultations',
+          largeur: 14,
+          valeur: (c) => c.consultations,
+          format: ENTIER,
+        },
+        {
+          entete: 'Visiteurs uniques',
+          largeur: 17,
+          valeur: (c) => c.uniques,
+          format: ENTIER,
+        },
+        {
+          entete: 'Catalogues en ligne',
+          largeur: 18,
+          valeur: (c) => c.catalogues,
+          format: ENTIER,
+        },
+        {
+          entete: 'Ouvertures des catalogues',
+          largeur: 24,
+          valeur: (c) => c.ouvertures,
+          format: ENTIER,
+        },
+        {
+          entete: 'Dernière consultation',
+          largeur: 20,
+          valeur: (c) => c.derniere,
+          format: DATE_HEURE,
+        },
+      ],
+      centres.filter((c) => c.estPublie),
+    );
+
+    feuilleTableau<(typeof parMois)[number]>(
+      classeur,
+      'Par mois',
+      [
+        { entete: 'Mois', largeur: 14, valeur: (m) => m.mois },
+        {
+          entete: 'Consultations',
+          largeur: 14,
+          valeur: (m) => m.consultations,
+          format: ENTIER,
+        },
+        {
+          entete: 'Visiteurs uniques',
+          largeur: 17,
+          valeur: (m) => m.uniques,
+          format: ENTIER,
+        },
+      ],
+      parMois,
     );
 
     return classeur;
